@@ -97,7 +97,7 @@ func (m *media) serve(ctx context.Context, uri string) error {
 		if len(event.Args()) > 0 {
 			m.applyCapabilities(ctx, event.Args()[0])
 		}
-	}).Execute()
+	}).Send()
 	if subResp.Err != nil {
 		return subResp.Err
 	}
@@ -105,16 +105,18 @@ func (m *media) serve(ctx context.Context, uri string) error {
 	if err != nil {
 		return err
 	}
-	if resp := session.Call(appkit.ProcedureAppRegister).Args(payload).Execute(); resp.Err != nil {
+	if resp := session.Call(appkit.ProcedureAppRegister).Args(payload).Send(); resp.Err != nil {
 		return fmt.Errorf("could not register apps: %w", resp.Err)
 	}
-	listResp := session.Call(appkit.ProcedureCapabilitiesList).Execute()
-	if listResp.Err != nil {
-		return listResp.Err
+	keys, err := appkit.ClientKeyExchange(session, appkit.ProcedureKeyExchange)
+	if err != nil {
+		return err
 	}
-	if len(listResp.Args) > 0 {
-		m.applyCapabilities(ctx, listResp.Args[0])
+	list, err := appkit.EncryptedCall(session, appkit.ProcedureCapabilitiesList, nil, keys)
+	if err != nil {
+		return err
 	}
+	m.applyCapabilities(ctx, json.RawMessage(list))
 	log.Println("media-app: connected to deskconnd")
 
 	select {
@@ -165,7 +167,7 @@ func (m *media) setServing(on bool) error {
 		m.query = nil
 		return err
 	}
-	resp := m.session.Register(procedureIndexQuery, m.enc.Encrypted(m.handleQuery)).Execute()
+	resp := m.session.Register(procedureIndexQuery, m.enc.Encrypted(m.handleQuery)).Send()
 	if resp.Err != nil {
 		return resp.Err
 	}
